@@ -1,0 +1,11 @@
+[Unit]
+Description=Report the server status to Telegram every 10 minutes
+Documentation=https://github.com/UtsavBalar1231/tg-server-status-bot
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+RandomizedDelaySec=10s
+
+[Install]
+WantedBy=timers.target
