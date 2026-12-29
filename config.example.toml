@@ -1,0 +1,39 @@
+# Configuration of server-status, in /etc/server-status/config.toml.
+# The bot token does not belong here, it goes into /etc/server-status/token.
+# Test a change with: sudo server-status check
+
+[telegram]
+# The number of a private chat, group or channel, or the @name of a public one.
+chat_id = 0
+# Only for a group with topics: the number of the topic.
+# thread_id = 0
+# Only for your own Bot API server.
+# api_url = "https://api.telegram.org"
+
+[report]
+# live:   one message that is updated in place, plus alerts
+# post:   a new message each time, plus alerts
+# alerts: only alerts
+mode = "live"
+# How this machine is called in messages. Default: its host name.
+# name = "web-1"
+# Mount points to report. A disk in this list that is not mounted is an alert.
+# Default: all disks that are mounted.
+# disks = ["/", "/data"]
+# Show the IP addresses. Leave this off if other people can read the chat.
+addresses = false
+
+[alerts]
+# Percent in use, of the space or of the inodes. 0 turns an alert off, here and below.
+disk = 90
+memory = 90
+# Average load over 5 minutes, for each CPU.
+load = 2
+# CPU temperature in degrees Celsius. What is normal depends on the CPU.
+temperature = 0
+# Failed systemd units.
+units = true
+# The machine was restarted.
+restart = true
+# How many times in a row something must be seen before it counts, also when it is over.
+confirm = 2
