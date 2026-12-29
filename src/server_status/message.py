@@ -1,95 +1,77 @@
-"""Turn a snapshot and its alerts into text for Telegram."""
+"""Turn a snapshot and its alerts into text."""
 
-import re
-from collections.abc import Iterable
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import datetime
 from html import escape
 
 from server_status.alerts import Changes
 from server_status.collect import Snapshot, Usage
 
 # Telegram takes 4096 characters, without the tags
-LIMIT = 3500
+LIMIT = 4000
 
 
-def _size(size: float) -> str:
-    units = ["B", "KiB", "MiB", "GiB", "TiB"]
-    while size >= 1024 and len(units) > 1:
-        size /= 1024
-        units.pop(0)
-    return f"{size:.0f} {units[0]}" if size >= 10 else f"{size:.1f} {units[0]}"
-
-
-def _usage(usage: Usage) -> str:
-    return f"{usage.percent:.0f}%, {_size(usage.used)} of {_size(usage.total)}"
+def _usage(usage: Usage) -> tuple[str, str]:
+    total, unit = float(usage.total), "B"
+    while total >= 1024 and unit != "T":
+        total, unit = total / 1024, "BKMGT"["BKMGT".index(unit) + 1]
+    used = usage.used * total / usage.total if usage.total else 0
+    digits = 1 if total < 100 else 0
+    return f"{used:.{digits}f}/{total:.{digits}f}{unit}", f"{usage.percent:.0f}%"
 
 
 def _duration(seconds: float) -> str:
     minutes = int(seconds) // 60
     days, hours, minutes = minutes // 1440, minutes // 60 % 24, minutes % 60
     if days:
-        return f"{days} d {hours} h"
-    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+        return f"{days}d {hours}h"
+    return f"{hours}h {minutes}m" if hours else f"{minutes}m"
 
 
-def _html(line: str) -> str:
-    # Telegram would make a bot command of /boot and a user of getty@tty1
-    return re.sub(r"(?<!\S)(/[^\s:]*|[^\s:]+@[^\s:]*)", r"<code>\1</code>", escape(line))
-
-
-def _fit(lines: Iterable[str], room: int = LIMIT) -> list[str]:
-    kept: list[str] = []
-    rest = 0
-    for line in lines:
-        room -= len(line) + 1
-        if room < 0:
-            rest += 1
-        else:
-            kept.append(line)
-    return [*kept, f"and {rest} more"] if rest else kept
-
-
-def facts(now: Snapshot) -> tuple[list[str], list[str]]:
-    """The general lines, and the longer lists."""
-    lines = []
+def _rows(now: Snapshot) -> Iterator[tuple[str, ...]]:
     if now.uptime is not None:
-        lines.append(f"Up {_duration(now.uptime)}" + (", needs a restart" * now.restart_needed))
-    processor = [f"CPU {now.cpu:.0f}%"] if now.cpu is not None else []
-    if now.temperature is not None:
-        processor.append(f"{now.temperature:.0f} °C")
+        yield "up", _duration(now.uptime) + (", restart needed" * now.restart_needed)
     if now.load:
-        processor.append(f"load {' '.join(f'{load:.2f}' for load in now.load)} on {now.cpus} CPUs")
-    if processor:
-        lines.append(", ".join(processor))
+        yield "load", " ".join(f"{load:.2f}" for load in now.load)
+    if now.cpu is not None:
+        yield "cpu", f"{now.cpu:.0f}%"
+    if now.temperature is not None:
+        yield "temp", f"{now.temperature:.0f} °C"
     if now.memory:
-        lines.append(f"Memory {_usage(now.memory)}")
+        yield "mem", *_usage(now.memory)
     if now.swap and now.swap.total:
-        lines.append(f"Swap {_usage(now.swap)}")
-    lists = [
-        f"{disk.mount}: {_usage(disk.space) if disk.space else 'not available'}"
-        for disk in now.disks
+        yield "swap", *_usage(now.swap)
+    for disk in now.disks:
+        yield disk.mount, *(_usage(disk.space) if disk.space else ("not mounted",))
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= LIMIT else text[:LIMIT].rsplit("\n", 1)[0] + "\n..."
+
+
+def status(now: Snapshot) -> str:
+    rows = list(_rows(now))
+    label = max((len(row[0]) for row in rows), default=0)
+    value = max((len(row[1]) for row in rows if len(row) > 2), default=0)
+    clock = datetime.fromtimestamp(now.time).astimezone().strftime("%d %b %H:%M %Z")
+    lines = [now.name, clock, ""]
+    lines += [
+        "  ".join(
+            [row[0].ljust(label), row[1].ljust(value), *(p.rjust(4) for p in row[2:])]
+        ).rstrip()
+        for row in rows
     ]
-    lists += [f"{unit} has failed" for unit in now.failed_units or ()]
-    lists += now.addresses
-    return lines, lists
-
-
-def status(now: Snapshot, problem: bool) -> str:
-    lines, lists = facts(now)
-    clock = datetime.fromtimestamp(now.time, UTC).strftime("%d %b %H:%M UTC")
-    text = [f"{'🔴' if problem else '🟢'} <b>{escape(now.name)}</b>", *map(_html, lines)]
-    if lists:
-        text.append(f"<blockquote>{chr(10).join(map(_html, _fit(lists)))}</blockquote>")
-    text.append(f'Updated <tg-time unix="{now.time:.0f}" format="r">{clock}</tg-time>')
-    return "\n".join(text)
-
-
-def plain(now: Snapshot) -> str:
-    lines, lists = facts(now)
-    return "\n".join([now.name, *lines, *lists])
+    if now.failed_units:
+        lines += ["", "failed", *now.failed_units]
+    if now.addresses:
+        lines += ["", *now.addresses]
+    return _cut("\n".join(lines))
 
 
 def alert(name: str, changes: Changes) -> str:
-    lines = [f"🔴 {text}" for text in changes.new]
-    lines += [f"🟢 Over: {key}" for key in changes.gone]
-    return "\n".join([f"<b>{escape(name)}</b>", *map(_html, _fit(lines))])
+    return _cut("\n".join([name, *changes.new, *(f"ok again: {what}" for what in changes.gone)]))
+
+
+def html(text: str) -> str:
+    """Fixed width keeps the columns, and no path or unit becomes a link."""
+    return f"<pre>{escape(text, quote=False)}</pre>"

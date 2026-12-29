@@ -35,26 +35,24 @@ class Changes:
 def find(now: Snapshot, limits: Alerts) -> Iterator[Problem]:
     for disk in now.disks:
         if not disk.space:
-            yield Problem(f"disk {disk.mount}", f"Disk {disk.mount} is not available")
+            yield Problem(f"disk {disk.mount}", f"{disk.mount} not mounted")
             continue
         if limits.disk and disk.space.percent >= limits.disk:
-            yield Problem(
-                f"disk {disk.mount}", f"Disk {disk.mount} is {disk.space.percent:.0f}% full"
-            )
+            yield Problem(f"disk {disk.mount}", f"{disk.mount} {disk.space.percent:.0f}% full")
         if limits.disk and disk.inodes is not None and disk.inodes >= limits.disk:
             yield Problem(
                 f"inodes {disk.mount}",
-                f"Disk {disk.mount} has {disk.inodes:.0f}% of its inodes in use",
+                f"{disk.mount} {disk.inodes:.0f}% of inodes used",
             )
     if limits.memory and now.memory and now.memory.percent >= limits.memory:
-        yield Problem("memory", f"Memory is {now.memory.percent:.0f}% full")
+        yield Problem("memory", f"memory {now.memory.percent:.0f}% used")
     if limits.load and now.load and now.load[1] >= limits.load * now.cpus:
-        yield Problem("load", f"Load is {now.load[1]:.1f} on {now.cpus} CPUs")
+        yield Problem("load", f"load {now.load[1]:.1f} on {now.cpus} CPUs")
     if limits.temperature and now.temperature and now.temperature >= limits.temperature:
-        yield Problem("temperature", f"CPU temperature is {now.temperature:.0f} °C")
+        yield Problem("temperature", f"CPU {now.temperature:.0f} °C")
     if limits.units:
         for unit in now.failed_units or ():
-            yield Problem(f"unit {unit}", f"{unit} has failed")
+            yield Problem(f"unit {unit}", f"{unit} failed")
 
 
 def unknown(now: Snapshot) -> set[str]:
@@ -83,7 +81,11 @@ def follow(tracks: dict[str, Track], now: Snapshot, limits: Alerts) -> Changes:
             del tracks[key]
     return Changes(
         new=tuple(t.text for _, t in sorted(tracks.items()) if not t.told and t.wrong >= confirm),
-        gone=tuple(key for key, t in sorted(tracks.items()) if t.told and t.right >= confirm),
+        gone=tuple(
+            key.removeprefix("unit ")
+            for key, t in sorted(tracks.items())
+            if t.told and t.right >= confirm
+        ),
     )
 
 

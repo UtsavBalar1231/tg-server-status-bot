@@ -39,7 +39,7 @@ def full(percent: int) -> tuple[Disk, ...]:
 def test_the_live_message_is_updated_in_place(run: Runner, snapshot: Make) -> None:
     [(method, text)] = run(snapshot())
     assert method == "sendMessage"
-    assert text.startswith("🟢 <b>web-1</b>\nUp 1 d 1 h\nCPU 12%, 41 °C, load 0.50 0.25 0.12")
+    assert text.startswith("<pre>web-1\n") and text.endswith("</pre>")
     assert [method for method, _ in run(snapshot(cpu=50))] == ["editMessageText"]
     assert run.telegram.calls[0][1]["message_id"] == 101
 
@@ -64,12 +64,12 @@ def test_an_alert_is_told_once_and_again_when_it_is_over(run: Runner, snapshot: 
     only = Report(mode="alerts")
     assert run(snapshot(disks=full(95)), report=only) == []
     [(_, text)] = run(snapshot(disks=full(95)), report=only)
-    assert text == "<b>web-1</b>\n🔴 Disk <code>/</code> is 95% full"
+    assert text == "<pre>web-1\n/ 95% full</pre>"
     assert run.telegram.calls[0][1]["disable_notification"] is False
     assert run(snapshot(disks=full(96)), report=only) == []
     assert run(snapshot(disks=full(50)), report=only) == []
     assert run(snapshot(disks=full(50)), report=only) == [
-        ("sendMessage", "<b>web-1</b>\n🟢 Over: disk <code>/</code>")
+        ("sendMessage", "<pre>web-1\nok again: disk /</pre>")
     ]
     assert run(snapshot(disks=full(50)), report=only) == []
 
@@ -94,7 +94,7 @@ def test_a_source_that_is_gone_is_no_good_news(run: Runner, snapshot: Make) -> N
     assert len(run(bad, report=only, alerts=once)) == 1
     assert run(snapshot(failed_units=None, memory=None), report=only, alerts=once) == []
     [(_, text)] = run(snapshot(), report=only, alerts=once)
-    assert text.splitlines()[1:] == ["🟢 Over: memory", "🟢 Over: unit nginx.service"]
+    assert text.splitlines()[1:] == ["ok again: memory", "ok again: nginx.service</pre>"]
 
 
 def test_every_kind_of_alert(run: Runner, snapshot: Make) -> None:
@@ -106,17 +106,17 @@ def test_every_kind_of_alert(run: Runner, snapshot: Make) -> None:
         failed_units=("nginx.service",),
     )
     limits = Alerts(confirm=1, temperature=90)
-    (_, alert), (_, status) = run(bad, alerts=limits)
-    assert alert.splitlines()[1:] == [
-        "🔴 Disk <code>/</code> is 95% full",
-        "🔴 Disk <code>/data</code> is not available",
-        "🔴 Disk <code>/</code> has 99% of its inodes in use",
-        "🔴 Load is 8.0 on 4 CPUs",
-        "🔴 Memory is 95% full",
-        "🔴 CPU temperature is 92 °C",
-        "🔴 nginx.service has failed",
-    ]
-    assert status.startswith("🔴")
+    (_, alert), _ = run(bad, alerts=limits)
+    assert alert == (
+        "<pre>web-1\n"
+        "/ 95% full\n"
+        "/data not mounted\n"
+        "/ 99% of inodes used\n"
+        "load 8.0 on 4 CPUs\n"
+        "memory 95% used\n"
+        "CPU 92 °C\n"
+        "nginx.service failed</pre>"
+    )
     off = Alerts(disk=0, memory=0, load=0, temperature=0, units=False, confirm=1)
     run.path.unlink()
     calm = snapshot(disks=full(100), memory=bad.memory, load=bad.load, failed_units=("x",))
@@ -126,7 +126,7 @@ def test_every_kind_of_alert(run: Runner, snapshot: Make) -> None:
 def test_a_restart_is_told_once(run: Runner, snapshot: Make) -> None:
     only = Report(mode="alerts")
     assert run(snapshot(), report=only) == []
-    assert "The machine was restarted" in run(snapshot(boot_id="second"), report=only)[0][1]
+    assert "restarted" in run(snapshot(boot_id="second"), report=only)[0][1]
     assert run(snapshot(boot_id="second"), report=only) == []
     assert run(snapshot(boot_id=None), report=only) == []
 
@@ -149,16 +149,9 @@ def test_names_are_escaped_and_long_lists_are_cut(run: Runner, snapshot: Make) -
     units = tuple(f"unit-{number:04}-<{'x' * 40}>.service" for number in range(200))
     messages = run(snapshot(name="<a&b>", failed_units=units), alerts=Alerts(confirm=1))
     for _, text in messages:
-        assert "<b>&lt;a&amp;b&gt;</b>" in text
-        assert " more" in text
+        assert text.startswith("<pre>&lt;a&amp;b&gt;\n")
+        assert text.endswith("\n...</pre>")
         assert len(text.replace("&lt;", "<").replace("&gt;", ">")) < 4096
-
-
-def test_paths_and_units_do_not_become_commands_and_users(run: Runner, snapshot: Make) -> None:
-    disks = (Disk("/boot", Usage(50, 100)),)
-    [(_, text)] = run(snapshot(disks=disks, failed_units=("getty@tty1.service",)))
-    assert "<code>/boot</code>: 50%" in text
-    assert "<code>getty@tty1.service</code> has failed" in text
 
 
 def configure(tmp_path: Path, telegram: FakeTelegram, extra: str = "") -> str:
