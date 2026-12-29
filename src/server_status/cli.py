@@ -37,18 +37,18 @@ def send(config: Config, bot: Bot, now: Snapshot, path: Path) -> None:
     restarted = memory.boot_id is not None and now.boot_id not in (None, memory.boot_id)
     changes = alerts.follow(memory.tracks, now, config.alerts)
     if restarted and config.alerts.restart:
-        changes = alerts.Changes((*changes.new, "The machine was restarted"), changes.gone)
+        changes = alerts.Changes((*changes.new, "restarted"), changes.gone)
     state.save(path, memory)
 
     if changes:
-        bot.send(message.alert(now.name, changes), silent=False)
+        bot.send(message.html(message.alert(now.name, changes)), silent=False)
     alerts.told(memory.tracks, config.alerts.confirm)
     memory.boot_id = now.boot_id or memory.boot_id
     state.save(path, memory)
 
     if config.report.mode == "alerts":
         return
-    text = message.status(now, problem=any(track.told for track in memory.tracks.values()))
+    text = message.html(message.status(now))
     if config.report.mode == "live" and memory.message_id:
         try:
             bot.edit(memory.message_id, text)
@@ -74,7 +74,7 @@ def check(config: Config, bot: Bot) -> None:
 
 
 def show(now: Snapshot, as_json: bool) -> None:
-    print(json.dumps(asdict(now), indent=2) if as_json else message.plain(now))
+    print(json.dumps(asdict(now), indent=2) if as_json else message.status(now))
 
 
 def main(arguments: Sequence[str] | None = None) -> int:

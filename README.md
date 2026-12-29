@@ -3,26 +3,29 @@
 Reports the state of a Linux machine to a Telegram chat. It keeps **one message** up to date instead of filling the chat, and sends an **alert** when something is wrong and when it is over.
 
 ```
-🟢 web-1
-Up 12 d 3 h
-CPU 12%, 54 °C, load 0.51 0.62 0.70 on 8 CPUs
-Memory 34%, 5.3 GiB of 16 GiB
-┃ /: 61%, 270 GiB of 439 GiB
-┃ /data: 88%, 3.2 TiB of 3.6 TiB
-Updated 2 minutes ago
+web-1
+29 Dec 18:55 CET
+
+up     12d 3h
+load   0.51 0.62 0.70
+cpu    12%
+temp   54 °C
+mem    5.3/15.6G   34%
+/      270/439G    61%
+/data  3.2/3.6T    88%
 ```
 
 ```
 web-1
-🔴 Disk /data is 91% full
-🔴 nginx.service has failed
+/data 91% full
+nginx.service failed
 ```
 
 - Alerts for disks (space, inodes, not mounted), memory, load, temperature, failed systemd units and restarts
 - Runs from a systemd timer as an unprivileged, sandboxed service. Only root can read the bot token
 - Needs Python 3.11 or newer and nothing else
 
-It cannot tell you that the machine is off or offline. "Updated" then stops moving.
+It cannot tell you that the machine is off or offline. The time in the message then stops.
 
 ## Install
 
