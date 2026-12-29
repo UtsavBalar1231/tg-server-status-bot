@@ -1,53 +1,69 @@
 #!/bin/bash
+# Install or update server-status as a systemd service: sudo ./install
+set -euo pipefail
 
-# Define paths and filenames
-SERVICE_FILE="server-status.service"
-TIMER_FILE="server-status.timer"
-SCRIPT_FILE="serverstatus"
-ENV_FILE="/etc/server-status.env"
+BIN=/usr/local/bin/server-status
+CONFIG=/etc/server-status
+UNITS=/etc/systemd/system
+OLD_BIN=/usr/local/bin/serverstatus
+OLD_ENV=/etc/server-status.env
 
-# Destination paths
-SYSTEMD_SERVICE_PATH="/etc/systemd/system"
-SCRIPT_DEST="/usr/local/bin"
+die() {
+	echo "install: $*" >&2
+	exit 1
+}
 
-# Install the Python script
-if [ ! -f $SCRIPT_DEST/$SCRIPT_FILE ] || ! cmp -s $SCRIPT_FILE $SCRIPT_DEST/$SCRIPT_FILE; then
-	echo "Installing the Python script..."
-	cp $SCRIPT_FILE $SCRIPT_DEST/
-	chmod +x $SCRIPT_DEST/$SCRIPT_FILE
+[ "$(id -u)" = 0 ] || die "run it as root: sudo ./install"
+cd "$(dirname "$0")"
+command -v systemctl >/dev/null || die "this needs systemd, see README.md for cron"
+/usr/bin/python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null ||
+	die "this needs Python 3.11 or newer as /usr/bin/python3"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/app/server_status"
+cp src/server_status/*.py "$work/app/server_status/"
+python3 -m zipapp "$work/app" -o "$work/server-status" -p "/usr/bin/python3 -I" -m server_status.cli:run
+"$work/server-status" --version >/dev/null
+
+# Version 0 kept the token and the chat in one file that everybody could read
+old_value() {
+	sed -n "s/^$1=//p" "$OLD_ENV" | tail -n 1 | tr -d "\"' \t\r"
+}
+install -d -m 755 "$CONFIG"
+if [ -f "$OLD_ENV" ] && [ ! -e "$CONFIG/config.toml" ] && [ ! -e "$CONFIG/token" ]; then
+	echo "Taking the token and the chat from $OLD_ENV"
+	old_value TOKEN | install -m 600 /dev/stdin "$CONFIG/token"
+	chat=$(old_value CHAT_ID)
+	[[ $chat =~ ^-?[0-9]+$ ]] || chat="\"$chat\""
+	sed "s/^chat_id = .*/chat_id = $chat/" config.example.toml >"$work/config.toml"
+	install -m 644 "$work/config.toml" "$CONFIG/config.toml"
+	mv "$OLD_ENV" "$CONFIG/server-status.env.old"
+	chmod 600 "$CONFIG/server-status.env.old"
 fi
+[ -e "$CONFIG/config.toml" ] || install -m 644 config.example.toml "$CONFIG/config.toml"
+[ -e "$CONFIG/token" ] || install -m 600 /dev/null "$CONFIG/token"
 
-# Install the service and timer files
-if [ ! -f $SERVICE_FILE ] || ! cmp -s $SERVICE_FILE $SYSTEMD_SERVICE_PATH/$SERVICE_FILE; then
-	echo "Installing systemd service and timer..."
-	cp $SERVICE_FILE $SYSTEMD_SERVICE_PATH/
-fi
-if [ ! -f $TIMER_FILE ] || ! cmp -s $TIMER_FILE $SYSTEMD_SERVICE_PATH/$TIMER_FILE; then
-	cp $TIMER_FILE $SYSTEMD_SERVICE_PATH/
-fi
+install -m 755 "$work/server-status" "$BIN"
+install -m 644 systemd/server-status.service systemd/server-status.timer "$UNITS/"
+rm -f "$OLD_BIN"
+systemctl daemon-reload
 
-# Enable and start the timer
-if ! systemctl is-enabled --quiet server-status.timer; then
-	echo "Enabling and starting the timer..."
-	systemctl enable --now server-status.timer
-fi
+result=0
+"$BIN" check || result=$?
+if [ $result = 2 ]; then
+	systemctl disable --quiet --now server-status.timer 2>/dev/null || true
+	cat <<-EOF
 
-# Create the environment file if it doesn't exist
-if [ ! -f $ENV_FILE ]; then
-	echo "Creating environment file at $ENV_FILE..."
-	echo 'TOKEN="your-telegram-bot-token"' >$ENV_FILE
-	echo 'CHAT_ID="your-chat-id"' >>$ENV_FILE
-	echo "Please edit $ENV_FILE to set your TOKEN and CHAT_ID."
-else
-	if ! grep -q "TOKEN" $ENV_FILE || ! grep -q "CHAT_ID" $ENV_FILE; then
-		echo "Invalid $ENV_FILE! Please edit $ENV_FILE to set your TOKEN and CHAT_ID."
-		exit 1
-	elif grep -q "your-telegram-bot-token" $ENV_FILE || grep -q "your-chat-id" $ENV_FILE; then
-		echo "Default values found in $ENV_FILE. Please edit $ENV_FILE to set your TOKEN and CHAT_ID."
-		exit 1
-	else
-		echo "Environment file already exists and is properly configured."
-	fi
+		Installed, but not started yet:
+		  1. Put the token from @BotFather into $CONFIG/token
+		  2. Set chat_id in $CONFIG/config.toml
+		  3. Run this script again
+	EOF
+	exit 1
 fi
-
-echo "Installation completed."
+[ $result = 0 ] || echo "Telegram cannot be reached now, so the token and the chat are not tested."
+systemctl enable --quiet server-status.timer
+systemctl restart server-status.timer
+echo "Installed. The status is sent every 10 minutes."
+echo "Send it now: sudo systemctl start server-status"
