@@ -63,7 +63,7 @@ sed -i 's|^# api_url = .*|api_url = "http://127.0.0.1:8099"|' $C/config.toml
 ./install
 is "timer" "$(state is-enabled timer) $(state is-active timer)" "enabled active"
 systemctl start server-status || fail "the service failed"
-grep -q '^sendMessage .*"chat_id": -1005.*MiB\|^sendMessage .*"chat_id": -1005.*GiB' "$work/calls" ||
+grep -qE '^sendMessage .*"chat_id": -1005.*<pre>.*mem +[0-9.]+/[0-9.]+[MGT] ' "$work/calls" ||
 	fail "no status was sent"
 systemctl start server-status
 grep -q '^editMessageText .*"message_id": 1' "$work/calls" || fail "the message was not updated"
