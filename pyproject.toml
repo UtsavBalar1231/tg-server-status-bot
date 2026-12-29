@@ -1,0 +1,56 @@
+[project]
+name = "server-status-telegram"
+version = "1.0.0"
+description = "Report the state of a Linux machine to Telegram: one live message, and alerts"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Utsav Balar" }]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+	"Environment :: No Input/Output (Daemon)",
+	"Operating System :: POSIX :: Linux",
+	"Programming Language :: Python :: 3 :: Only",
+	"Topic :: System :: Monitoring",
+]
+
+[project.urls]
+Source = "https://github.com/UtsavBalar1231/tg-server-status-bot"
+
+[project.scripts]
+server-status = "server_status.cli:run"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "server_status"
+
+[dependency-groups]
+dev = ["mypy>=2,<3", "pytest>=9,<10", "ruff>=0.15,<1"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["A", "ARG", "B", "C4", "E", "F", "I", "N", "PL", "PTH", "RET", "RUF", "S", "SIM", "UP", "W"]
+ignore = [
+	"PLR0913", # the settings of the bot
+	"PLR2004", # numbers in formulas and tests
+	"RUF001",
+	"S310", # the scheme of the address is checked in the configuration
+	"S603", # only fixed commands are run
+	"S607", # found through the PATH of the service
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ARG", "S101", "S105", "S106", "S108"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest]
+testpaths = ["tests"]
